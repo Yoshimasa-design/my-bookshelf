@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>My Bookshelf - 所有書籍管理</title>
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Bookshelf" />
+  <meta name="theme-color" content="#2563eb" />
+  <link rel="manifest" href="./manifest.json" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "Noto Sans JP", sans-serif; }
+    .tab-active { border-bottom: 2px solid #2563eb; color: #2563eb; font-weight: 600; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+
+  <!-- Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="text-xl">📚</span>
+        <h1 class="text-base sm:text-lg font-bold tracking-tight truncate">My Bookshelf</h1>
+        <span id="book-count" class="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full shrink-0">0冊</span>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <label class="text-xs bg-white border border-slate-300 hover:bg-slate-50 px-2.5 py-1.5 rounded-md font-medium transition cursor-pointer">
+          取込
+          <input id="file-import-input" type="file" accept=".csv,.json,text/csv,application/json" onchange="handleFileImport(event)" class="hidden" />
+        </label>
+        <button onclick="exportCSV()" class="text-xs bg-white border border-slate-300 hover:bg-slate-50 px-2.5 py-1.5 rounded-md font-medium transition">
+          CSV
+        </button>
+        <button onclick="exportJSON()" class="text-xs bg-white border border-slate-300 hover:bg-slate-50 px-2.5 py-1.5 rounded-md font-medium transition">
+          JSON
+        </button>
+        <button onclick="openAddModal('manual')" class="text-xs bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-md font-medium transition">
+          ＋ 追加
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="max-w-4xl mx-auto px-4 py-6">
+    <!-- Quick Actions -->
+    <div class="grid grid-cols-3 gap-2 sm:gap-3 mb-6">
+      <button onclick="openAddModal('barcode')" class="bg-white border border-slate-200 hover:border-blue-400 rounded-xl p-3 flex flex-col items-center gap-1.5 shadow-sm transition">
+        <span class="text-2xl">📷</span>
+        <span class="text-xs font-medium text-slate-700">バーコード読取</span>
+      </button>
+      <button onclick="openAddModal('import')" class="bg-white border border-slate-200 hover:border-blue-400 rounded-xl p-3 flex flex-col items-center gap-1.5 shadow-sm transition">
+        <span class="text-2xl">📦</span>
+        <span class="text-xs font-medium text-slate-700">Amazon/Gmail取込</span>
+      </button>
+      <button onclick="openAddModal('manual')" class="bg-white border border-slate-200 hover:border-blue-400 rounded-xl p-3 flex flex-col items-center gap-1.5 shadow-sm transition">
+        <span class="text-2xl">✍️</span>
+        <span class="text-xs font-medium text-slate-700">手入力で追加</span>
+      </button>
+    </div>
+
+    <!-- Search & Filters -->
+    <div class="bg-white border border-slate-200 rounded-xl p-3 mb-5 shadow-sm flex flex-col sm:flex-row gap-2">
+      <input id="search-input" type="text" placeholder="書名・著者名・メモ・ISBNで検索..." oninput="renderBooks()"
+        class="flex-1 text-sm border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+      <div class="flex gap-2">
+        <select id="filter-format" onchange="renderBooks()" class="text-sm border border-slate-300 rounded-lg px-2 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+          <option value="all">すべての形式</option>
+          <option value="紙">紙</option>
+          <option value="電子">電子</option>
+        </select>
+        <select id="filter-status" onchange="renderBooks()" class="text-sm border border-slate-300 rounded-lg px-2 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+          <option value="all">すべての状態</option>
+          <option value="未読">未読</option>
+          <option value="読書中">読書中</option>
+          <option value="読了">読了</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Toast -->
+    <div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs px-4 py-2.5 rounded-full shadow-lg whitespace-nowrap"></div>
+
+    <!-- Book List -->
+    <div id="book-list" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+    <div id="empty-state" class="hidden text-center py-12 text-slate-400">
+      <p class="text-4xl mb-2">📖</p>
+      <p class="text-sm">まだ書籍が登録されていません。「バーコード読取」「Amazon/Gmail取込」または右上の「取込」から追加してみましょう。</p>
+    </div>
+  </main>
+
+  <!-- Add / Import Modal -->
+  <div id="add-modal" class="fixed inset-0 bg-slate-900/50 z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-xl">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-slate-200">
+        <h2 class="font-bold text-base">書籍を追加</h2>
+        <button onclick="closeAddModal()" class="text-slate-400 hover:text-slate-600 text-xl leading-none">&times;</button>
+      </div>
+
+      <!-- Tabs -->
+      <div class="flex border-b border-slate-200 px-5 text-sm">
+        <button id="tab-barcode" onclick="switchTab('barcode')" class="py-2.5 px-3 text-slate-500">バーコード</button>
+        <button id="tab-import" onclick="switchTab('import')" class="py-2.5 px-3 text-slate-500">Amazon / Gmail</button>
+        <button id="tab-manual" onclick="switchTab('manual')" class="py-2.5 px-3 text-slate-500">手入力</button>
+      </div>
+
+      <div class="p-5">
+        <!-- Barcode Tab -->
+        <div id="panel-barcode" class="hidden space-y-4">
+          <div id="reader" class="w-full rounded-lg overflow-hidden bg-slate-900"></div>
+          <div class="flex gap-2">
+            <button id="btn-start-scan" onclick="startScanner()" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium py-2 rounded-lg">カメラを起動して読取</button>
+            <button id="btn-stop-scan" onclick="stopScanner()" class="hidden flex-1 bg-slate-200 hover:bg-slate-300 text-slate-700 text-sm font-medium py-2 rounded-lg">停止</button>
+          </div>
+          <div class="border-t border-slate-200 pt-3">
+            <label class="block text-xs font-medium text-slate-600 mb-1">またはISBN（13桁）を入力して検索</label>
+            <div class="flex gap-2">
+              <input id="isbn-lookup-input" type="text" placeholder="例: 9784101010014" class="flex-1 text-sm border border-slate-300 rounded-lg px-3 py-2" />
+              <button onclick="lookupISBN()" class="bg-slate-800 hover:bg-slate-900 text-white text-sm px-4 py-2 rounded-lg">取得</button>
+            </div>
+            <p id="isbn-status" class="text-xs text-slate-500 mt-1"></p>
+          </div>
+        </div>
+
+        <!-- Import Tab (Amazon / Gmail) -->
+        <div id="panel-import" class="hidden space-y-3">
+          <div class="bg-blue-50 border border-blue-100 rounded-lg p-3 text-xs text-blue-800 space-y-1.5">
+            <p><strong>Gmailから検索：</strong>以下のリンクからAmazonやKindleの注文確認メールを開き、本文をコピーして下に貼り付けてください。</p>
+            <a href="https://mail.google.com/mail/u/0/#search/Amazon+OR+Kindle+%E6%B3%A8%E6%96%87" target="_blank" rel="noopener noreferrer"
+               class="inline-flex items-center gap-1 underline font-semibold hover:text-blue-600">
+              Gmailで「Amazon / Kindle 注文」を検索 ↗
+            </a>
+          </div>
+          <textarea id="import-text" rows="5" placeholder="Amazonの注文履歴テキストや、Gmailの注文確認メール本文をここに貼り付けてください..."
+            class="w-full text-sm border border-slate-300 rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+          <div class="flex gap-2">
+            <select id="import-source" class="text-sm border border-slate-300 rounded-lg px-2 py-2 bg-white">
+              <option value="Amazon">取得元: Amazon</option>
+              <option value="Gmail">取得元: Gmail</option>
+            </select>
+            <button onclick="parseImportText()" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium py-2 rounded-lg">
+              テキストを解析して候補を抽出
+            </button>
+          </div>
+          <div id="import-preview" class="hidden space-y-2 pt-2 border-t border-slate-200">
+            <p class="text-xs font-medium text-slate-600">抽出された書籍（重複は自動でチェックを外します）：</p>
+            <div id="import-candidates" class="space-y-1.5 max-h-40 overflow-y-auto"></div>
+            <button onclick="commitImportedBooks()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium py-2 rounded-lg">
+              選択した書籍をリストに追加
+            </button>
+          </div>
+        </div>
+
+        <!-- Manual Form (also populated by Barcode lookup) -->
+        <form id="panel-manual" onsubmit="saveBook(event)" class="space-y-3">
+          <div class="flex gap-3">
+            <img id="form-cover-preview" src="" alt="" class="hidden w-16 h-24 object-cover rounded border border-slate-200 shrink-0" />
+            <div class="flex-1 space-y-3">
+              <div>
+                <label class="block text-xs font-medium text-slate-600 mb-1">書名 *</label>
+                <input id="form-title" required type="text" class="w-full text-sm border border-slate-300 rounded-lg px-3 py-2" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-600 mb-1">著者名</label>
+                <input id="form-author" type="text" class="w-full text-sm border border-slate-300 rounded-lg px-3 py-2" />
+              </div>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">形式</label>
+              <select id="form-format" class="w-full text-sm border border-slate-300 rounded-lg px-3 py-2 bg-white">
+                <option value="紙">紙</option>
+                <option value="電子">電子</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">ステータス</label>
+              <select id="form-status" class="w-full text-sm border border-slate-300 rounded-lg px-3 py-2 bg-white">
+                <option value="未読">未読</option>
+                <option value="読書中">読書中</option>
+                <option value="読了">読了</option>
+              </select>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">ISBN</label>
+              <input id="form-isbn" type="text" class="w-full text-sm border border-slate-300 rounded-lg px-3 py-2" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">取得元</label>
+              <select id="form-source" class="w-full text-sm border border-slate-300 rounded-lg px-3 py-2 bg-white">
+                <option value="手入力">手入力</option>
+                <option value="バーコード">バーコード</option>
+                <option value="Amazon">Amazon</option>
+                <option value="Gmail">Gmail</option>
+                <option value="インポート">インポート</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">メモ（巻数・購入日など）</label>
+            <input id="form-memo" type="text" class="w-full text-sm border border-slate-300 rounded-lg px-3 py-2" />
+          </div>
+          <input id="form-cover" type="hidden" />
+          <div class="pt-2 flex justify-end gap-2">
+            <button type="button" onclick="closeAddModal()" class="px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 rounded-lg">キャンセル</button>
+            <button type="submit" class="px-5 py-2 text-sm bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg">リストに保存</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'my_bookshelf_v1';
+    let books = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+    let html5QrCode = null;
+    let importCandidatesData = [];
+
+    // --- Normalization & Duplicate Check ---
+    function normalizeIsbn(isbn) {
+      return String(isbn || '').replace(/[^0-9Xx]/g, '').toUpperCase();
+    }
+
+    function normalizeTitle(title) {
+      return String(title || '')
+        .normalize('NFKC')
+        .toLowerCase()
+        .replace(/[\s　]+/g, '')
+        .trim();
+    }
+
+    function isDuplicateBook(candidate, existingList = books) {
+      const cIsbn = normalizeIsbn(candidate.isbn);
+      const cTitle = normalizeTitle(candidate.title);
+      return existingList.some(b => {
+        const bIsbn = normalizeIsbn(b.isbn);
+        if (cIsbn && bIsbn && cIsbn === bIsbn) return true;
+        const bTitle = normalizeTitle(b.title);
+        if (cTitle && bTitle && cTitle === bTitle) return true;
+        return false;
+      });
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
+    }
+
+    function saveStorage() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(books));
+      renderBooks();
+    }
+
+    function renderBooks() {
+      const q = document.getElementById('search-input').value.trim().toLowerCase();
+      const fmt = document.getElementById('filter-format').value;
+      const st = document.getElementById('filter-status').value;
+
+      const filtered = books.filter(b => {
+        if (fmt !== 'all' && b.format !== fmt) return false;
+        if (st !== 'all' && b.status !== st) return false;
+        if (q) {
+          const hay = `${b.title} ${b.author} ${b.memo} ${b.isbn}`.toLowerCase();
+          return hay.includes(q);
+        }
+        return true;
+      });
+
+      document.getElementById('book-count').textContent = `${books.length}冊`;
+      const list = document.getElementById('book-list');
+      const empty = document.getElementById('empty-state');
+
+      if (filtered.length === 0) {
+        list.innerHTML = '';
+        empty.classList.remove('hidden');
+        return;
+      }
+      empty.classList.add('hidden');
+
+      list.innerHTML = filtered.map(b => `
+        <div class="bg-white border border-slate-200 rounded-xl p-3 flex gap-3 shadow-sm">
+          ${b.cover
+            ? `<img src="${b.cover}" alt="" class="w-16 h-24 object-cover rounded border border-slate-100 shrink-0" />`
+            : `<div class="w-16 h-24 bg-slate-100 rounded flex items-center justify-center text-slate-400 text-xs shrink-0">No Img</div>`
+          }
+          <div class="flex-1 min-w-0 flex flex-col justify-between">
+            <div>
+              <h3 class="font-bold text-sm text-slate-800 line-clamp-2">${escapeHtml(b.title)}</h3>
+              <p class="text-xs text-slate-500 mt-0.5 truncate">${escapeHtml(b.author || '著者不明')}</p>
+              ${b.memo ? `<p class="text-xs text-slate-600 mt-1 line-clamp-1">📝 ${escapeHtml(b.memo)}</p>` : ''}
+            </div>
+            <div class="flex items-center justify-between mt-2 gap-2">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">${escapeHtml(b.format || '紙')}</span>
+                <span class="text-[10px] px-1.5 py-0.5 rounded bg-blue-50 text-blue-600">${escapeHtml(b.source || '手入力')}</span>
+                <select onchange="updateStatus('${b.id}', this.value)" class="text-[11px] border border-slate-200 rounded px-1 py-0.5 bg-white">
+                  <option value="未読" ${b.status === '未読' ? 'selected' : ''}>未読</option>
+                  <option value="読書中" ${b.status === '読書中' ? 'selected' : ''}>読書中</option>
+                  <option value="読了" ${b.status === '読了' ? 'selected' : ''}>読了</option>
+                </select>
+              </div>
+              <button onclick="deleteBook('${b.id}')" class="text-[11px] text-rose-500 hover:underline shrink-0">削除</button>
+            </div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function escapeHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    }
+
+    function openAddModal(tab = 'manual') {
+      document.getElementById('add-modal').classList.remove('hidden');
+      document.getElementById('add-modal').classList.add('flex');
+      switchTab(tab);
+    }
+
+    function closeAddModal() {
+      stopScanner();
+      document.getElementById('add-modal').classList.add('hidden');
+      document.getElementById('add-modal').classList.remove('flex');
+    }
+
+    function switchTab(tab) {
+      if (tab !== 'barcode') stopScanner();
+      ['barcode', 'import', 'manual'].forEach(t => {
+        document.getElementById(`panel-${t}`).classList.toggle('hidden', t !== tab);
+        document.getElementById(`tab-${t}`).classList.toggle('tab-active', t === tab);
+      });
+    }
+
+    function saveBook(e) {
+      e.preventDefault();
+      const newBook = {
+        id: Date.now().toString() + Math.random().toString(36).slice(2, 6),
+        title: document.getElementById('form-title').value.trim(),
+        author: document.getElementById('form-author').value.trim(),
+        format: document.getElementById('form-format').value,
+        status: document.getElementById('form-status').value,
+        isbn: normalizeIsbn(document.getElementById('form-isbn').value),
+        source: document.getElementById('form-source').value,
+        memo: document.getElementById('form-memo').value.trim(),
+        cover: document.getElementById('form-cover').value,
+        createdAt: new Date().toISOString()
+      };
+
+      if (isDuplicateBook(newBook)) {
+        if (!confirm(`同じISBNまたは書名の書籍がすでに登録されています。\n「${newBook.title}」をそのまま追加しますか？`)) {
+          return;
+        }
+      }
+
+      books.unshift(newBook);
+      e.target.reset();
+      document.getElementById('form-cover').value = '';
+      document.getElementById('form-cover-preview').classList.add('hidden');
+      saveStorage();
+      closeAddModal();
+      showToast('書籍を追加しました');
+    }
+
+    function updateStatus(id, status) {
+      const target = books.find(b => b.id === id);
+      if (target) {
+        target.status = status;
+        saveStorage();
+      }
+    }
+
+    function deleteBook(id) {
+      if (!confirm('この書籍をリストから削除しますか？')) return;
+      books = books.filter(b => b.id !== id);
+      saveStorage();
+    }
+
+    // --- Barcode Scanner ---
+    function startScanner() {
+      const status = document.getElementById('isbn-status');
+      status.textContent = 'カメラを起動中...（978から始まるバーコードを映してください）';
+      if (!html5QrCode) html5QrCode = new Html5Qrcode('reader');
+      html5QrCode.start(
+        { facingMode: 'environment' },
+        { fps: 10, qrbox: { width: 250, height: 120 } },
+        (decodedText) => {
+          const clean = decodedText.replace(/[^0-9]/g, '');
+          if (clean.startsWith('978') || clean.startsWith('979')) {
+            document.getElementById('isbn-lookup-input').value = clean;
+            stopScanner();
+            lookupISBN(clean);
+          }
+        },
+        () => {}
+      ).then(() => {
+        document.getElementById('btn-start-scan').classList.add('hidden');
+        document.getElementById('btn-stop-scan').classList.remove('hidden');
+      }).catch(() => {
+        status.textContent = 'カメラを起動できませんでした。HTTPS環境で開くか、下のISBN入力をお使いください。';
+      });
+    }
+
+    function stopScanner() {
+      if (html5QrCode && html5QrCode.isScanning) {
+        html5QrCode.stop().catch(() => {});
+      }
+      document.getElementById('btn-start-scan').classList.remove('hidden');
+      document.getElementById('btn-stop-scan').classList.add('hidden');
+    }
+
+    async function lookupISBN(directIsbn) {
+      const isbn = (directIsbn || document.getElementById('isbn-lookup-input').value).replace(/[^0-9]/g, '');
+      const status = document.getElementById('isbn-status');
+      if (isbn.length !== 13 && isbn.length !== 10) {
+        status.textContent = '10桁または13桁のISBNを入力してください。';
+        return;
+      }
+      status.textContent = '書籍情報を検索中...';
+
+      let found = null;
+      try {
+        const res = await fetch(`https://api.openbd.jp/v1/get?isbn=${isbn}`);
+        const data = await res.json();
+        if (data && data[0] && data[0].summary) {
+          found = {
+            title: data[0].summary.title,
+            author: data[0].summary.author,
+            cover: data[0].summary.cover || ''
+          };
+        }
+      } catch (e) {}
+
+      if (!found) {
+        try {
+          const res = await fetch(`https://www.googleapis.com/books/v1/volumes?q=isbn:${isbn}`);
+          const data = await res.json();
+          if (data.items && data.items[0]) {
+            const info = data.items[0].volumeInfo;
+            found = {
+              title: info.title || '',
+              author: (info.authors || []).join(', '),
+              cover: info.imageLinks ? info.imageLinks.thumbnail.replace('http:', 'https:') : ''
+            };
+          }
+        } catch (e) {}
+      }
+
+      if (found) {
+        document.getElementById('form-title').value = found.title;
+        document.getElementById('form-author').value = found.author;
+        document.getElementById('form-isbn').value = isbn;
+        document.getElementById('form-source').value = 'バーコード';
+        document.getElementById('form-format').value = '紙';
+        document.getElementById('form-cover').value = found.cover;
+        const preview = document.getElementById('form-cover-preview');
+        if (found.cover) {
+          preview.src = found.cover;
+          preview.classList.remove('hidden');
+        } else {
+          preview.classList.add('hidden');
+        }
+        status.textContent = isDuplicateBook({ isbn, title: found.title })
+          ? '⚠️ すでに登録済みの書籍と重複している可能性があります。'
+          : '取得しました！内容を確認して保存してください。';
+        switchTab('manual');
+      } else {
+        status.textContent = '該当する書籍が見つかりませんでした。手入力タブから登録してください。';
+      }
+    }
+
+    // --- Amazon / Gmail Text Parser ---
+    function parseImportText() {
+      const raw = document.getElementById('import-text').value;
+      const source = document.getElementById('import-source').value;
+      const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 1);
+      const ignoreWords = /^(注文番号|お届け予定|合計|小計|配送料|支払い|クレジットカード|もう一度買う|領収書|配送状況|アカウント|カート|キャンセル|販売:|発送:|\¥|￥|\d{4}[\/年]\d{1,2})/;
+
+      importCandidatesData = [];
+      for (const line of lines) {
+        if (ignoreWords.test(line)) continue;
+        if (line.length > 120) continue;
+        const isKindle = /Kindle|電子書籍/i.test(line);
+        const cleanTitle = line.replace(/\s*\(Kindle版\)|\s*\[Kindle版\]/gi, '').trim();
+        if (cleanTitle.length >= 2) {
+          const dup = isDuplicateBook({ title: cleanTitle });
+          importCandidatesData.push({
+            title: cleanTitle,
+            format: isKindle ? '電子' : '紙',
+            source,
+            isDuplicate: dup
+          });
+        }
+      }
+
+      const container = document.getElementById('import-candidates');
+      if (importCandidatesData.length === 0) {
+        container.innerHTML = '<p class="text-xs text-slate-500">候補が見つかりませんでした。書名が含まれる行を貼り付けてください。</p>';
+      } else {
+        container.innerHTML = importCandidatesData.map((item, idx) => `
+          <label class="flex items-start gap-2 p-2 rounded border ${item.isDuplicate ? 'border-amber-200 bg-amber-50' : 'border-slate-200 bg-slate-50'} text-xs cursor-pointer">
+            <input type="checkbox" ${item.isDuplicate ? '' : 'checked'} data-idx="${idx}" class="mt-0.5 import-check" />
+            <div class="flex-1 min-w-0">
+              <span class="font-medium text-slate-800">${escapeHtml(item.title)}</span>
+              <span class="ml-1 text-[10px] px-1 py-0.5 rounded bg-white border border-slate-200 text-slate-500">${item.format}</span>
+              ${item.isDuplicate ? '<span class="ml-1 text-[10px] text-amber-700 font-semibold">登録済</span>' : ''}
+            </div>
+          </label>
+        `).join('');
+      }
+      document.getElementById('import-preview').classList.remove('hidden');
+    }
+
+    function commitImportedBooks() {
+      const checks = document.querySelectorAll('.import-check:checked');
+      let added = 0;
+      let skipped = 0;
+      checks.forEach(ch => {
+        const item = importCandidatesData[Number(ch.dataset.idx)];
+        if (!item) return;
+        const record = {
+          id: Date.now().toString() + Math.random().toString(36).slice(2, 6),
+          title: item.title,
+          author: '',
+          format: item.format,
+          status: '未読',
+          isbn: '',
+          source: item.source,
+          memo: '',
+          cover: '',
+          createdAt: new Date().toISOString()
+        };
+        if (isDuplicateBook(record)) {
+          skipped++;
+        } else {
+          books.unshift(record);
+          added++;
+        }
+      });
+      document.getElementById('import-text').value = '';
+      document.getElementById('import-preview').classList.add('hidden');
+      saveStorage();
+      closeAddModal();
+      showToast(`${added}冊追加しました（重複スキップ: ${skipped}冊）`);
+    }
+
+    // --- CSV / JSON Import ---
+    function parseCSVLine(line) {
+      const result = [];
+      let current = '';
+      let inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+          if (inQuotes && line[i + 1] === '"') {
+            current += '"';
+            i++;
+          } else {
+            inQuotes = !inQuotes;
+          }
+        } else if (ch === ',' && !inQuotes) {
+          result.push(current);
+          current = '';
+        } else {
+          current += ch;
+        }
+      }
+      result.push(current);
+      return result;
+    }
+
+    function handleFileImport(event) {
+      const file = event.target.files[0];
+      event.target.value = '';
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const text = String(e.target.result || '').replace(/^\uFEFF/, '');
+        let incoming = [];
+
+        try {
+          if (file.name.toLowerCase().endsWith('.json') || text.trim().startsWith('[') || text.trim().startsWith('{')) {
+            const parsed = JSON.parse(text);
+            const arr = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.books) ? parsed.books : []);
+            incoming = arr.map(item => ({
+              title: String(item.title || item['書名'] || '').trim(),
+              author: String(item.author || item['著者名'] || '').trim(),
+              format: item.format || item['形式'] || '紙',
+              status: item.status || item['ステータス'] || '未読',
+              isbn: normalizeIsbn(item.isbn || item['ISBN'] || ''),
+              source: item.source || item['取得元'] || 'インポート',
+              memo: String(item.memo || item['メモ'] || '').trim(),
+              cover: String(item.cover || '').trim(),
+              createdAt: item.createdAt || item['登録日'] || new Date().toISOString()
+            }));
+          } else {
+            const lines = text.split(/\r?\n/).filter(l => l.trim().length > 0);
+            if (lines.length < 2) {
+              showToast('読み込めるデータが見つかりませんでした');
+              return;
+            }
+            const headers = parseCSVLine(lines[0]).map(h => h.trim());
+            const idx = (names) => headers.findIndex(h => names.includes(h));
+            const iTitle = idx(['書名', 'title', 'タイトル']);
+            const iAuthor = idx(['著者名', 'author', '著者']);
+            const iFormat = idx(['形式', 'format']);
+            const iStatus = idx(['ステータス', 'status']);
+            const iIsbn = idx(['ISBN', 'isbn']);
+            const iSource = idx(['取得元', 'source']);
+            const iMemo = idx(['メモ', 'memo']);
+            const iDate = idx(['登録日', 'createdAt']);
+
+            if (iTitle === -1) {
+              showToast('CSVに「書名」列が見つかりません');
+              return;
+            }
+
+            incoming = lines.slice(1).map(line => {
+              const cols = parseCSVLine(line);
+              return {
+                title: (cols[iTitle] || '').trim(),
+                author: iAuthor >= 0 ? (cols[iAuthor] || '').trim() : '',
+                format: iFormat >= 0 && cols[iFormat] ? cols[iFormat].trim() : '紙',
+                status: iStatus >= 0 && cols[iStatus] ? cols[iStatus].trim() : '未読',
+                isbn: iIsbn >= 0 ? normalizeIsbn(cols[iIsbn]) : '',
+                source: iSource >= 0 && cols[iSource] ? cols[iSource].trim() : 'インポート',
+                memo: iMemo >= 0 ? (cols[iMemo] || '').trim() : '',
+                cover: '',
+                createdAt: iDate >= 0 && cols[iDate] ? cols[iDate].trim() : new Date().toISOString()
+              };
+            });
+          }
+        } catch (err) {
+          showToast('ファイルの解析に失敗しました');
+          return;
+        }
+
+        let added = 0;
+        let skipped = 0;
+        incoming.forEach(item => {
+          if (!item.title) return;
+          if (isDuplicateBook(item)) {
+            skipped++;
+          } else {
+            books.unshift({
+              id: Date.now().toString() + Math.random().toString(36).slice(2, 6),
+              ...item
+            });
+            added++;
+          }
+        });
+
+        saveStorage();
+        showToast(`${added}冊インポートしました（重複スキップ: ${skipped}冊）`);
+      };
+      reader.readAsText(file, 'utf-8');
+    }
+
+    // --- Export CSV / JSON ---
+    function exportCSV() {
+      if (books.length === 0) return alert('出力する書籍がありません。');
+      const header = ['書名', '著者名', '形式', 'ステータス', 'ISBN', '取得元', 'メモ', '登録日'];
+      const rows = books.map(b => [b.title, b.author, b.format, b.status, b.isbn, b.source, b.memo, b.createdAt]
+        .map(v => `"${String(v || '').replace(/"/g, '""')}"`).join(','));
+      const csv = '\uFEFF' + [header.join(','), ...rows].join('\n');
+      downloadBlob(csv, 'text/csv;charset=utf-8;', `my_bookshelf_${new Date().toISOString().slice(0,10)}.csv`);
+    }
+
+    function exportJSON() {
+      if (books.length === 0) return alert('出力する書籍がありません。');
+      const json = JSON.stringify(books, null, 2);
+      downloadBlob(json, 'application/json;charset=utf-8;', `my_bookshelf_${new Date().toISOString().slice(0,10)}.json`);
+    }
+
+    function downloadBlob(content, type, filename) {
+      const blob = new Blob([content], { type });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+
+    renderBooks();
+  </script>
+</body>
+</html>
