@@ -1,0 +1,16 @@
+{
+  "name": "My Bookshelf",
+  "short_name": "Bookshelf",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#2563eb",
+  "icons": [
+    {
+      "src": "https://cdn.jsdelivr.net/npm/twemoji@14.0.2/assets/72x72/1f4da.png",
+      "sizes": "72x72",
+      "type": "image/png"
+    }
+  ]
+}
